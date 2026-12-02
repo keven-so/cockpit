@@ -18,6 +18,12 @@ export function openDb(path: string): Database {
     type TEXT NOT NULL,
     at TEXT NOT NULL
   );`);
+  db.exec(`CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    completed_at TEXT
+  );`);
   return db;
 }
 
@@ -33,4 +39,37 @@ export function countEvents(db: Database): Record<EventType, number> {
     if ((EVENT_TYPES as readonly string[]).includes(row.type)) counts[row.type as EventType] = row.n;
   }
   return counts;
+}
+
+// A task is done exactly when it has a completion time, so the two can't disagree.
+export type Task = { id: number; text: string; done: boolean; createdAt: string; completedAt: string | null };
+
+type TaskRow = { id: number; text: string; created_at: string; completed_at: string | null };
+
+/** Open tasks first, then completed ones, each in the order they were added. */
+export function listTasks(db: Database): Task[] {
+  const rows = db
+    .query("SELECT id, text, created_at, completed_at FROM tasks ORDER BY completed_at IS NOT NULL, id")
+    .all() as TaskRow[];
+  return rows.map((r) => ({
+    id: r.id,
+    text: r.text,
+    done: r.completed_at !== null,
+    createdAt: r.created_at,
+    completedAt: r.completed_at,
+  }));
+}
+
+/** Adds a task with the trimmed text. Returns null, adding nothing, when the text is empty or spaces only. */
+export function addTask(db: Database, text: string, at = new Date()): Task | null {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  const created = at.toISOString();
+  const { lastInsertRowid } = db.query("INSERT INTO tasks (text, created_at) VALUES (?, ?)").run(trimmed, created);
+  return { id: Number(lastInsertRowid), text: trimmed, done: false, createdAt: created, completedAt: null };
+}
+
+/** Ticks or un-ticks a task. Returns false when there is no task with that id. */
+export function setTaskDone(db: Database, id: number, done: boolean, at = new Date()): boolean {
+  return db.query("UPDATE tasks SET completed_at = ? WHERE id = ?").run(done ? at.toISOString() : null, id).changes > 0;
 }
