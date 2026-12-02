@@ -1,3 +1,4 @@
+import "../test-setup";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { countEvents, morningsOpened, openDb, recordEvent } from "./db";
@@ -14,6 +15,10 @@ beforeEach(() => {
 
 afterEach(() => {
   db.close();
+});
+
+test("tests run in the pinned zone, not UTC", () => {
+  expect(new Date(2026, 0, 15).getTimezoneOffset()).toBe(-540);
 });
 
 test("no opens means no mornings", () => {

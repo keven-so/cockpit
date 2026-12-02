@@ -1,3 +1,4 @@
+import "../test-setup";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,7 +43,7 @@ function stats(dataDir: string): string {
   // TZ is passed by name: on Windows, spreading process.env drops the TZ that src/test-setup.ts set,
   // and the script would then disagree with this test about what "today" is.
   const env = { ...process.env, TZ: process.env.TZ, DATA_DIR: dataDir };
-  const p = Bun.spawnSync(["bun", "scripts/stats.ts"], { env, stdout: "pipe" });
+  const p = Bun.spawnSync(["bun", join(import.meta.dir, "..", "..", "scripts", "stats.ts")], { env, stdout: "pipe" });
   return p.stdout.toString().trim();
 }
 
