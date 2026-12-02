@@ -47,6 +47,10 @@ function stats(dataDir: string): string {
   return p.stdout.toString().trim();
 }
 
+test("tests run in the pinned zone, not UTC", () => {
+  expect(new Date(2026, 0, 15).getTimezoneOffset()).toBe(-540);
+});
+
 test("stats prints the bet's two lines, 0/7, with no database at all", () => {
   const empty = mkdtempSync(join(tmpdir(), "stats-test-"));
   try {
