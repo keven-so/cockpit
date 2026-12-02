@@ -39,7 +39,10 @@ test("posting an open records an opened event", async () => {
 });
 
 function stats(dataDir: string): string {
-  const p = Bun.spawnSync(["bun", "scripts/stats.ts"], { env: { ...process.env, DATA_DIR: dataDir }, stdout: "pipe" });
+  // TZ is passed by name: on Windows, spreading process.env drops the TZ that src/test-setup.ts set,
+  // and the script would then disagree with this test about what "today" is.
+  const env = { ...process.env, TZ: process.env.TZ, DATA_DIR: dataDir };
+  const p = Bun.spawnSync(["bun", "scripts/stats.ts"], { env, stdout: "pipe" });
   return p.stdout.toString().trim();
 }
 
