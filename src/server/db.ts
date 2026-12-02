@@ -41,6 +41,29 @@ export function countEvents(db: Database): Record<EventType, number> {
   return counts;
 }
 
+const OPENED: EventType = "opened";
+
+/**
+ * The bet's number: how many of the last 7 days (today and the six days before it) had the page
+ * opened before 10:00, all in the machine's local time zone. Several opens in one morning count once;
+ * opens at or after 10:00 are recorded but not counted.
+ */
+export function morningsOpened(db: Database, now = new Date()): number {
+  // Local midnights built with the date constructor, so the window follows local time across DST.
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  // `at` is stored as toISOString(), so comparing it as text against other ISO strings orders by time.
+  const rows = db
+    .query("SELECT at FROM events WHERE type = ? AND at >= ? AND at < ?")
+    .all(OPENED, start.toISOString(), end.toISOString()) as { at: string }[];
+  const mornings = new Set<string>();
+  for (const { at } of rows) {
+    const d = new Date(at);
+    if (d.getHours() < 10) mornings.add(`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`);
+  }
+  return mornings.size;
+}
+
 // A task is done exactly when it has a completion time, so the two can't disagree.
 export type Task = { id: number; text: string; done: boolean; createdAt: string; completedAt: string | null };
 
