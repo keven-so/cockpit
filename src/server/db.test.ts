@@ -1,8 +1,12 @@
+// `bun test` runs in UTC, where local and UTC times agree and a UTC slip in the rule would pass.
+// Pin a zone far from UTC so these tests check the rule really uses local time.
+process.env.TZ = "Asia/Tokyo";
+
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { countEvents, morningsOpened, openDb, recordEvent } from "./db";
 
-// Every time is built with the local Date constructor, so these pass in any time zone.
+// Every time is built with the local Date constructor, so it means the same local time in any zone.
 const now = new Date(2026, 0, 15, 12, 0);
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 0, day, hour, minute);
 
@@ -34,7 +38,7 @@ test("an open at or after 10:00 is recorded but not counted", () => {
 
 test("the window is today and the six days before it", () => {
   recordEvent(db, "opened", at(15, 9)); // today
-  recordEvent(db, "opened", at(9, 9)); // six days before
+  recordEvent(db, "opened", at(9, 0, 30)); // six days before, just after local midnight
   recordEvent(db, "opened", at(8, 9)); // seven days before: outside
   recordEvent(db, "opened", at(16, 9)); // tomorrow: outside
   expect(morningsOpened(db, now)).toBe(2);
