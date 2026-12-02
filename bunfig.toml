@@ -1,3 +1,0 @@
-[test]
-# Runs before every test file, so all tests share one time zone.
-preload = ["./src/test-setup.ts"]
