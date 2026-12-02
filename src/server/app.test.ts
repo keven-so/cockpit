@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Database } from "bun:sqlite";
 import { createApp } from "./app";
-import { openDb, recordEvent } from "./db";
+import { listTasks, openDb, recordEvent } from "./db";
 
 let dir: string;
 let db: Database;
@@ -40,4 +40,83 @@ test("stats prints the same format with no database at all", () => {
   } finally {
     rmSync(empty, { recursive: true, force: true });
   }
+});
+
+const json = (method: string, body: unknown) => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+async function add(text: string) {
+  return createApp(db).request("/api/tasks", json("POST", { text }));
+}
+
+async function tick(id: number, done: boolean) {
+  return createApp(db).request(`/api/tasks/${id}`, json("PATCH", { done }));
+}
+
+async function texts() {
+  const tasks = (await (await createApp(db).request("/api/tasks")).json()) as { text: string }[];
+  return tasks.map((t) => t.text);
+}
+
+test("an added task is listed open, with its text trimmed", async () => {
+  const res = await add("  Write the report  ");
+  expect(res.status).toBe(201);
+  const tasks = await (await createApp(db).request("/api/tasks")).json();
+  expect(tasks).toEqual([
+    { id: expect.any(Number), text: "Write the report", done: false, createdAt: expect.any(String), completedAt: null },
+  ]);
+  expect(await res.json()).toEqual(tasks);
+});
+
+test("an empty, spaces-only or missing text is not added", async () => {
+  expect((await add("")).status).toBe(400);
+  expect((await add("   ")).status).toBe(400);
+  expect((await createApp(db).request("/api/tasks", json("POST", {}))).status).toBe(400);
+  expect(await texts()).toEqual([]);
+});
+
+test("a ticked task moves below the open ones, and un-ticking puts it back", async () => {
+  await add("A");
+  await add("B");
+  await add("C");
+  const [a] = listTasks(db);
+
+  const ticked = await tick(a!.id, true);
+  expect(ticked.status).toBe(200);
+  const afterTick = (await ticked.json()) as { text: string; done: boolean; completedAt: string | null }[];
+  expect(afterTick.map((t) => t.text)).toEqual(["B", "C", "A"]);
+  expect(afterTick[2]!.done).toBe(true);
+  expect(afterTick[2]!.completedAt).toEqual(expect.any(String));
+
+  const unticked = (await (await tick(a!.id, false)).json()) as { text: string; done: boolean; completedAt: string | null }[];
+  expect(unticked.map((t) => t.text)).toEqual(["A", "B", "C"]);
+  expect(unticked[0]!.done).toBe(false);
+  expect(unticked[0]!.completedAt).toBeNull();
+});
+
+test("ticking an unknown task is a 404, and a done that isn't true or false is a 400", async () => {
+  await add("A");
+  const [a] = listTasks(db);
+  expect((await tick(a!.id + 1, true)).status).toBe(404);
+  expect((await createApp(db).request(`/api/tasks/${a!.id}`, json("PATCH", { done: "yes" }))).status).toBe(400);
+  expect(listTasks(db)[0]!.done).toBe(false);
+});
+
+test("open and completed tasks survive closing and reopening the database", async () => {
+  await add("Open one");
+  await add("Done one");
+  await tick(listTasks(db)[1]!.id, true);
+  const before = listTasks(db);
+
+  db.close();
+  db = openDb(join(dir, "app.db")); // afterEach closes this handle before deleting the folder
+
+  expect(await (await createApp(db).request("/api/tasks")).json()).toEqual(before);
+  expect(before.map((t) => [t.text, t.done])).toEqual([
+    ["Open one", false],
+    ["Done one", true],
+  ]);
 });

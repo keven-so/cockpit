@@ -1,11 +1,29 @@
 import { Hono } from "hono";
 import type { Database } from "bun:sqlite";
-import { countEvents } from "./db";
+import { addTask, countEvents, listTasks, setTaskDone } from "./db";
 
 // The API. Every route the UI calls lives under /api. /health answers once the app can serve.
 export function createApp(db: Database): Hono {
   const app = new Hono();
   app.get("/health", (c) => c.text("ok"));
   app.get("/api/events/count", (c) => c.json(countEvents(db)));
+
+  // Tasks. Every change answers with the whole list in order, so the page shows exactly what the server holds.
+  app.get("/api/tasks", (c) => c.json(listTasks(db)));
+  app.post("/api/tasks", async (c) => {
+    const body = await c.req.json().catch(() => null);
+    if (typeof body?.text !== "string") return c.json({ error: "text is required" }, 400);
+    if (!addTask(db, body.text)) return c.json({ error: "A task needs some text." }, 400);
+    return c.json(listTasks(db), 201);
+  });
+  app.patch("/api/tasks/:id", async (c) => {
+    const id = Number(c.req.param("id"));
+    const body = await c.req.json().catch(() => null);
+    if (!Number.isInteger(id) || id < 1 || typeof body?.done !== "boolean") {
+      return c.json({ error: "Send { done: true or false } for a task id." }, 400);
+    }
+    if (!setTaskDone(db, id, body.done)) return c.json({ error: "No such task." }, 404);
+    return c.json(listTasks(db));
+  });
   return app;
 }
