@@ -11,6 +11,13 @@ tiers:
   medium: { provider: claude, model: claude-sonnet-5-5 }
   small: { provider: claude, model: claude-haiku-5-5 }
 
+# Factory agents load only this project's Claude settings (.claude/ and CLAUDE.md here),
+# not the operator's personal ~/.claude/ (CLAUDE.md, skills, hooks).
+assistants:
+  claude:
+    settingSources:
+      - project
+
 worktree:
   # Base every worktree on main without asking GitHub first (a failed lookup kills the run).
   baseBranch: main
