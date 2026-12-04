@@ -3,27 +3,32 @@ import type { CalendarEvent, CalendarResult } from "../server/calendar";
 
 // Today's calendar. The server fetches the link and decides what counts as today; this widget
 // shows the answer in the machine's local time and greys the events that have already ended.
-// It asks for the cached events and a fresh fetch at once, and shows the cache until the fetch answers.
 export function Calendar() {
   const [result, setResult] = useState<CalendarResult | null>(null);
 
   useEffect(() => {
-    let live = false;
-    const get = (path: string): Promise<CalendarResult> =>
-      fetch(path)
-        .then((res) => (res.ok ? res.json() : { status: "failed", lastSuccess: null }))
-        .catch(() => ({ status: "failed", lastSuccess: null }));
-    // A cache miss shows nothing, so no error flashes before the fresh answer.
-    get("/api/calendar/cached").then((body) => {
-      if (!live && body.status === "ok") setResult(body);
-    });
-    get("/api/calendar").then((body) => {
-      live = true;
-      setResult(body);
-    });
+    loadCalendar(fetch, setResult);
   }, []);
 
   return result ? <CalendarView result={result} /> : null;
+}
+
+// Asks for the cached events and a fresh fetch at once. The cache is shown only while the fresh
+// answer hasn't arrived, and a cache miss shows nothing, so no error flashes before the fresh answer.
+export function loadCalendar(fetchFn: typeof fetch, show: (result: CalendarResult) => void): Promise<void> {
+  let live = false;
+  const get = (path: string): Promise<CalendarResult> =>
+    fetchFn(path)
+      .then((res) => (res.ok ? res.json() : { status: "failed", lastSuccess: null }))
+      .catch(() => ({ status: "failed", lastSuccess: null }));
+  const cached = get("/api/calendar/cached").then((body) => {
+    if (!live && body.status === "ok") show(body);
+  });
+  const fresh = get("/api/calendar").then((body) => {
+    live = true;
+    show(body);
+  });
+  return Promise.all([cached, fresh]).then(() => {});
 }
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });

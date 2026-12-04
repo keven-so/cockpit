@@ -102,7 +102,8 @@ test("the link is fetched with GET and today's events come back", async () => {
 });
 
 test("an error response or a fetch that throws is failed", async () => {
-  const status500 = (async () => new Response("nope", { status: 500 })) as unknown as typeof fetch;
+  // A real calendar body, so only the status can make it fail.
+  const status500 = (async () => new Response(fixture, { status: 500 })) as unknown as typeof fetch;
   const throws = (async () => {
     throw new Error("connect failed: https://calendar.example.com/secret.ics");
   }) as unknown as typeof fetch;

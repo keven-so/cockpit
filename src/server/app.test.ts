@@ -186,41 +186,27 @@ test("the calendar route lists today's events and never sends the link to the pa
 });
 
 const earlier = [{ title: "Cached standup", start: "2026-12-03T00:00:00.000Z", end: "2026-12-03T00:30:00.000Z", allDay: false }];
-const link = "https://calendar.example.com/secret-xyz.ics";
-const serves = (res: () => Response) => createCalendar(link, (async () => res()) as unknown as typeof fetch);
-const hangs = createCalendar(
-  link,
-  ((_url: unknown, init?: RequestInit) =>
-    new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)))) as unknown as typeof fetch,
-  20,
-);
-const failures = [
-  ["an error response", serves(() => new Response("nope", { status: 500 }))],
-  ["no answer in time", hangs],
-  ["a body that isn't a calendar", serves(() => new Response("<html>Sign in</html>"))],
-] as const;
+const failing = async () => ({ status: "failed" as const });
 
-for (const [name, calendar] of failures) {
-  test(`on ${name}, the calendar answers today's cached events with when they were fetched`, async () => {
-    const d = new Date();
-    const fetched = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 1);
-    saveSourceCache(db, "calendar", JSON.stringify(earlier), fetched);
-    const res = await createApp(db, { calendar }).request("/api/calendar");
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ status: "ok", events: earlier, fetchedAt: fetched.toISOString() });
-  });
-}
+test("when the link fails, the calendar answers today's cached events with when they were fetched", async () => {
+  const d = new Date();
+  const fetched = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 1);
+  saveSourceCache(db, "calendar", JSON.stringify(earlier), fetched);
+  const res = await createApp(db, { calendar: failing }).request("/api/calendar");
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ status: "ok", events: earlier, fetchedAt: fetched.toISOString() });
+});
 
 test("events cached on an earlier day are not answered as today's; the last success is", async () => {
   const d = new Date();
   const yesterday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, 12);
   saveSourceCache(db, "calendar", JSON.stringify(earlier), yesterday);
-  const res = await createApp(db, { calendar: hangs }).request("/api/calendar");
+  const res = await createApp(db, { calendar: failing }).request("/api/calendar");
   expect(await res.json()).toEqual({ status: "failed", lastSuccess: yesterday.toISOString() });
 });
 
 test("with nothing cached, a failing calendar answers failed with no last success, and tasks still work", async () => {
-  const app = createApp(db, { calendar: failures[0][1] });
+  const app = createApp(db, { calendar: failing });
   const res = await app.request("/api/calendar");
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ status: "failed", lastSuccess: null });
