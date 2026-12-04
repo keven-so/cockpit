@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Database } from "bun:sqlite";
-import { createCalendar, type CalendarSource } from "./calendar";
-import { addTask, countEvents, listTasks, recordEvent, setTaskDone } from "./db";
+import { createCalendar, type CalendarResult, type CalendarSource } from "./calendar";
+import { addTask, countEvents, listTasks, readSourceCache, recordEvent, saveSourceCache, setTaskDone } from "./db";
 
 // The API. Every route the UI calls lives under /api. /health answers once the app can serve.
 // Outside sources are passed in; one left out is not configured, so tests never reach a real one.
@@ -36,6 +36,25 @@ export function createApp(db: Database, sources: { calendar?: CalendarSource } =
   });
 
   // Calendar. Always answers 200 with ok, not_configured or failed; the link itself never leaves the server.
-  app.get("/api/calendar", async (c) => c.json(await calendar(new Date())));
+  // A successful fetch is cached; when the link fails, today's cached events are answered with when they
+  // were fetched. /api/calendar/cached answers from the cache alone, so the page can show it at once.
+  const calendarFromCache = (now: Date): CalendarResult => {
+    const entry = readSourceCache(db, "calendar", now);
+    if (entry?.today) return { status: "ok", events: JSON.parse(entry.body), fetchedAt: entry.fetchedAt };
+    return { status: "failed", lastSuccess: entry?.fetchedAt ?? null };
+  };
+  app.get("/api/calendar/cached", (c) => c.json(calendarFromCache(new Date())));
+  app.get("/api/calendar", async (c) => {
+    const now = new Date();
+    const result = await calendar(now);
+    if (result.status === "not_configured") return c.json(result);
+    if (result.status === "failed") return c.json(calendarFromCache(now));
+    try {
+      saveSourceCache(db, "calendar", JSON.stringify(result.events), now);
+    } catch {
+      console.error("calendar cache write failed"); // the events were fetched; answer them anyway
+    }
+    return c.json({ status: "ok", events: result.events, fetchedAt: now.toISOString() } satisfies CalendarResult);
+  });
   return app;
 }

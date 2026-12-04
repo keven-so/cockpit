@@ -90,7 +90,9 @@ test("the link is fetched with GET and today's events come back", async () => {
     return new Response(fixture);
   }) as unknown as typeof fetch;
   const result = await createCalendar("https://calendar.example.com/secret.ics", fakeFetch)(now);
-  expect(calls).toEqual([["https://calendar.example.com/secret.ics", { method: "GET" }]]);
+  expect(calls.map(([url, init]) => [url, init?.method, init?.signal instanceof AbortSignal])).toEqual([
+    ["https://calendar.example.com/secret.ics", "GET", true],
+  ]);
   expect(result.status === "ok" && result.events.map((e) => e.title)).toEqual([
     "Holiday",
     "Early",
@@ -106,4 +108,25 @@ test("an error response or a fetch that throws is failed", async () => {
   }) as unknown as typeof fetch;
   expect(await createCalendar("https://calendar.example.com/secret.ics", status500)(now)).toEqual({ status: "failed" });
   expect(await createCalendar("https://calendar.example.com/secret.ics", throws)(now)).toEqual({ status: "failed" });
+});
+
+test("a body that isn't a calendar is failed, and an empty calendar is no events", async () => {
+  const html = "<html><body>Sign in</body></html>";
+  expect(() => todaysEvents(html, now)).toThrow();
+  expect(() => todaysEvents("", now)).toThrow();
+  const serves = (body: string) => (async () => new Response(body)) as unknown as typeof fetch;
+  expect(await createCalendar("https://calendar.example.com/secret.ics", serves(html))(now)).toEqual({ status: "failed" });
+  expect(await createCalendar("https://calendar.example.com/secret.ics", serves(calendar()))(now)).toEqual({
+    status: "ok",
+    events: [],
+  });
+});
+
+test("a fetch that doesn't answer in time is failed, without waiting for it", async () => {
+  // Answers only by rejecting when the request is aborted, like a link that hangs.
+  const hangs = ((_url: unknown, init?: RequestInit) =>
+    new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)))) as unknown as typeof fetch;
+  const started = performance.now();
+  expect(await createCalendar("https://calendar.example.com/secret.ics", hangs, 20)(now)).toEqual({ status: "failed" });
+  expect(performance.now() - started).toBeLessThan(1000);
 });
