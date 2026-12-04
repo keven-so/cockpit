@@ -16,8 +16,8 @@
 - Browser UI -> HTTP API under `/api` -> one SQLite file. Outside services (ICS link, GitHub API, Anthropic API) are called only by the server, never by the browser, so secrets never reach the page.
 - `src/server/app.ts`: the API; one route group per widget under `/api` (tasks, opens, calendar, github, brief), plus `/health`.
 - `src/server/db.ts`: the SQLite file and its tables (schema changes are additive), and `EVENT_TYPES`, the one list of event names the server writes and `bun run stats` reads.
-- `src/server/main.ts`: production entry; `PORT`, `DATA_DIR` (default `data/`).
-- `src/server/` also holds one module per outside source (calendar, GitHub, brief), each returning either data or a "not configured" / "failed" result, never throwing into the route.
+- `src/server/main.ts`: production entry, and the one place settings are read from the environment: `PORT`, `DATA_DIR` (default `data/`), `ICS_URL`.
+- `src/server/` also holds one module per outside source (calendar, GitHub, brief), each returning either data or a "not configured" / "failed" result, never throwing into the route. `createApp` takes the sources as a second argument; one left out is not configured, so tests pass fakes and never reach a real service. `calendar.ts` is the first.
 - `src/web/`: the React UI. `App.tsx` lays out the page; each widget is its own component that loads its own data, so one slow or failing widget doesn't hold the others.
 - `scripts/stats.ts`: the bet's command. Prints the same two-line format with an empty database.
 - `scripts/dev.ts`: the dev servers.
@@ -40,7 +40,9 @@
 - Local only: the server binds to `127.0.0.1`; no auth, because it is single user on localhost.
 - Times: "today" and "before 10:00" use the server machine's local time zone.
 
+## Decisions made
+- ICS parsing: `node-ical`, whose `expandRecurringEvent` expands recurrences, EXDATEs, RECURRENCE-ID overrides and time zones in one call. Chosen in Phase 2 over `ical.js`, which needed hand-written expansion that got a cross-zone weekly event and a moved instance wrong in the same test.
+
 ## Decisions deferred
-- ICS parsing: a maintained library rather than a hand parser, since recurring events and time zones are where hand parsers break. Chosen in Phase 2 by which one expands recurrences correctly in a test.
 - Refresh policy: fetch on page open with the cache shown first; a periodic refresh only if the owner keeps the tab open all day.
 - Brief rules: the Phase 4 starting rules are longest-waiting review, next event, open-task count; tuned after the owner reads them.

@@ -1,9 +1,12 @@
 import { Hono } from "hono";
 import type { Database } from "bun:sqlite";
+import { createCalendar, type CalendarSource } from "./calendar";
 import { addTask, countEvents, listTasks, recordEvent, setTaskDone } from "./db";
 
 // The API. Every route the UI calls lives under /api. /health answers once the app can serve.
-export function createApp(db: Database): Hono {
+// Outside sources are passed in; one left out is not configured, so tests never reach a real one.
+export function createApp(db: Database, sources: { calendar?: CalendarSource } = {}): Hono {
+  const calendar = sources.calendar ?? createCalendar(undefined);
   const app = new Hono();
   app.get("/health", (c) => c.text("ok"));
   app.get("/api/events/count", (c) => c.json(countEvents(db)));
@@ -31,5 +34,8 @@ export function createApp(db: Database): Hono {
     if (!setTaskDone(db, id, body.done)) return c.json({ error: "No such task." }, 404);
     return c.json(listTasks(db));
   });
+
+  // Calendar. Always answers 200 with ok, not_configured or failed; the link itself never leaves the server.
+  app.get("/api/calendar", async (c) => c.json(await calendar(new Date())));
   return app;
 }

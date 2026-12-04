@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Database } from "bun:sqlite";
 import { createApp } from "./app";
+import { createCalendar } from "./calendar";
 import { countEvents, listTasks, openDb, recordEvent } from "./db";
 
 let dir: string;
@@ -149,4 +150,37 @@ test("open and completed tasks survive closing and reopening the database", asyn
     ["Open one", false],
     ["Done one", true],
   ]);
+});
+
+test("the calendar without ICS_URL is not configured, naming the variable, and tasks still work", async () => {
+  const app = createApp(db);
+  const res = await app.request("/api/calendar");
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ status: "not_configured", variable: "ICS_URL" });
+  expect((await app.request("/api/tasks")).status).toBe(200);
+});
+
+test("the calendar route lists today's events and never sends the link to the page", async () => {
+  const d = new Date();
+  const ymd = (day: Date) =>
+    `${day.getFullYear()}${String(day.getMonth() + 1).padStart(2, "0")}${String(day.getDate()).padStart(2, "0")}`;
+  const ics = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "BEGIN:VEVENT",
+    "UID:today",
+    "DTSTAMP:20261101T000000Z",
+    `DTSTART;VALUE=DATE:${ymd(d)}`,
+    `DTEND;VALUE=DATE:${ymd(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1))}`,
+    "SUMMARY:Today all day",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const fakeFetch = (async () => new Response(ics)) as unknown as typeof fetch;
+  const calendar = createCalendar("https://calendar.example.com/secret-xyz.ics", fakeFetch);
+  const res = await createApp(db, { calendar }).request("/api/calendar");
+  const text = await res.text();
+  expect(res.status).toBe(200);
+  expect(JSON.parse(text)).toMatchObject({ status: "ok", events: [{ title: "Today all day", allDay: true }] });
+  expect(text).not.toContain("secret-xyz");
 });
