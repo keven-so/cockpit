@@ -1,7 +1,7 @@
 import "../test-setup";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { countEvents, morningsOpened, openDb, recordEvent } from "./db";
+import { countEvents, morningsOpened, openDb, readSourceCache, recordEvent, saveSourceCache } from "./db";
 
 // Every time is built with the local Date constructor, in the zone src/test-setup.ts pins.
 const now = new Date(2026, 0, 15, 12, 0);
@@ -52,4 +52,19 @@ test("a morning open on every day of the window counts 7", () => {
     recordEvent(db, "opened", at(day, 18));
   }
   expect(morningsOpened(db, now)).toBe(7);
+});
+
+test("a source with nothing cached reads as null", () => {
+  expect(readSourceCache(db, "calendar", now)).toBeNull();
+});
+
+test("a cached response read the same local day is today's, and a second save replaces the first", () => {
+  saveSourceCache(db, "calendar", "first", at(15, 8));
+  saveSourceCache(db, "calendar", "second", at(15, 9));
+  expect(readSourceCache(db, "calendar", now)).toEqual({ body: "second", fetchedAt: at(15, 9).toISOString(), today: true });
+});
+
+test("a response cached late yesterday is not today's just after local midnight", () => {
+  saveSourceCache(db, "calendar", "[]", at(14, 23, 30));
+  expect(readSourceCache(db, "calendar", at(15, 0, 10))?.today).toBe(false);
 });

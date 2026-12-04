@@ -24,6 +24,11 @@ export function openDb(path: string): Database {
     created_at TEXT NOT NULL,
     completed_at TEXT
   );`);
+  db.exec(`CREATE TABLE IF NOT EXISTS source_cache (
+    source TEXT PRIMARY KEY,
+    body TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+  );`);
   return db;
 }
 
@@ -95,4 +100,32 @@ export function addTask(db: Database, text: string, at = new Date()): Task | nul
 /** Ticks or un-ticks a task. Returns false when there is no task with that id. */
 export function setTaskDone(db: Database, id: number, done: boolean, at = new Date()): boolean {
   return db.query("UPDATE tasks SET completed_at = ? WHERE id = ?").run(done ? at.toISOString() : null, id).changes > 0;
+}
+
+// The outside sources whose last successful response is kept.
+export type CachedSource = "calendar";
+
+/** Keeps a source's last successful response, replacing the one before. */
+export function saveSourceCache(db: Database, source: CachedSource, body: string, at = new Date()): void {
+  db.query(
+    "INSERT INTO source_cache (source, body, fetched_at) VALUES (?, ?, ?) ON CONFLICT(source) DO UPDATE SET body = excluded.body, fetched_at = excluded.fetched_at",
+  ).run(source, body, at.toISOString());
+}
+
+/**
+ * A source's last successful response and when it was fetched, or null when there is none.
+ * `today` says whether it was fetched on `now`'s local date: one from an earlier day is never today's data.
+ */
+export function readSourceCache(
+  db: Database,
+  source: CachedSource,
+  now = new Date(),
+): { body: string; fetchedAt: string; today: boolean } | null {
+  const row = db.query("SELECT body, fetched_at FROM source_cache WHERE source = ?").get(source) as
+    | { body: string; fetched_at: string }
+    | null;
+  if (!row) return null;
+  const d = new Date(row.fetched_at);
+  const today = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  return { body: row.body, fetchedAt: row.fetched_at, today };
 }

@@ -7,25 +7,64 @@ export function Calendar() {
   const [result, setResult] = useState<CalendarResult | null>(null);
 
   useEffect(() => {
-    fetch("/api/calendar")
-      .then((res) => (res.ok ? res.json() : { status: "failed" }))
-      .catch(() => ({ status: "failed" }))
-      .then((body: CalendarResult) => setResult(body));
+    loadCalendar(fetch, setResult);
   }, []);
 
-  if (!result) return null;
+  return result ? <CalendarView result={result} /> : null;
+}
+
+// Asks for the cached events and a fresh fetch at once. The cache is shown only while the fresh
+// answer hasn't arrived, and a cache miss shows nothing, so no error flashes before the fresh answer.
+export function loadCalendar(fetchFn: typeof fetch, show: (result: CalendarResult) => void): Promise<void> {
+  let live = false;
+  const get = (path: string): Promise<CalendarResult> =>
+    fetchFn(path)
+      .then((res) => (res.ok ? res.json() : { status: "failed", lastSuccess: null }))
+      .catch(() => ({ status: "failed", lastSuccess: null }));
+  const cached = get("/api/calendar/cached").then((body) => {
+    if (!live && body.status === "ok") show(body);
+  });
+  const fresh = get("/api/calendar").then((body) => {
+    live = true;
+    show(body);
+  });
+  return Promise.all([cached, fresh]).then(() => {});
+}
+
+const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+// One answer from the calendar route. A failure says when the calendar last loaded, with its date,
+// since that may be an earlier day.
+export function CalendarView({ result }: { result: CalendarResult }) {
   if (result.status === "not_configured") {
     return <p style={{ color: "#666" }}>Add {result.variable} to .env to show today's calendar.</p>;
   }
-  if (result.status !== "ok") {
+  if (result.status === "failed") {
+    const last = result.lastSuccess
+      ? ` Last loaded ${new Date(result.lastSuccess).toLocaleString([], {
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+        })}.`
+      : "";
     return (
       <p role="alert" style={{ color: "#b00020" }}>
-        Couldn't load the calendar.
+        Couldn't load the calendar.{last}
       </p>
     );
   }
-  if (result.events.length === 0) return <p style={{ color: "#666" }}>Nothing on the calendar today.</p>;
-  return <EventList events={result.events} now={new Date()} />;
+  return (
+    <>
+      {result.events.length === 0 ? (
+        <p style={{ color: "#666" }}>Nothing on the calendar today.</p>
+      ) : (
+        <EventList events={result.events} now={new Date()} />
+      )}
+      <p style={{ color: "#666", fontSize: "0.85em" }}>Fetched at {time(result.fetchedAt)}</p>
+    </>
+  );
 }
 
 // Today's events, each with its start time and title; those that ended before `now` are greyed.
@@ -44,9 +83,7 @@ export function EventList({ events, now }: { events: CalendarEvent[]; now: Date 
           }}
         >
           <span style={{ flex: "none", fontVariantNumeric: "tabular-nums" }}>
-            {event.allDay
-              ? "All day"
-              : new Date(event.start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+            {event.allDay ? "All day" : time(event.start)}
           </span>
           <span style={{ minWidth: 0 }}>{event.title}</span>
         </li>
