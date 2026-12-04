@@ -2,9 +2,10 @@ import { join } from "node:path";
 import { serveStatic } from "hono/bun";
 import { createApp } from "./app";
 import { openDb } from "./db";
+import { serverPort } from "./port";
 
 // Production mode: one process serves the API and the built UI from dist/.
-const port = Number(process.env.PORT ?? 3000);
+const port = serverPort();
 const dataDir = process.env.DATA_DIR ?? "data";
 const db = openDb(join(dataDir, "app.db"));
 const app = createApp(db);
