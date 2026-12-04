@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { CalendarResult } from "../server/calendar";
+import type { CalendarEvent, CalendarResult } from "../server/calendar";
 
 // Today's calendar. The server fetches the link and decides what counts as today; this widget
 // shows the answer in the machine's local time and greys the events that have already ended.
@@ -25,10 +25,14 @@ export function Calendar() {
     );
   }
   if (result.events.length === 0) return <p style={{ color: "#666" }}>Nothing on the calendar today.</p>;
-  const now = new Date();
+  return <EventList events={result.events} now={new Date()} />;
+}
+
+// Today's events, each with its start time and title; those that ended before `now` are greyed.
+export function EventList({ events, now }: { events: CalendarEvent[]; now: Date }) {
   return (
     <ul style={{ listStyle: "none", padding: 0 }}>
-      {result.events.map((event, i) => (
+      {events.map((event, i) => (
         <li
           key={i}
           style={{

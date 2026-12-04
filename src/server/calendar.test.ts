@@ -61,7 +61,12 @@ test("tests run in the pinned zone, not UTC", () => {
 test("today's events are local midnight to midnight, with recurrences expanded, in start order", () => {
   const events = todaysEvents(fixture, now);
   expect(events.map((e) => e.title)).toEqual(["Holiday", "Early", "Weekly with New York", "Standup (moved)"]);
-  expect(events.map((e) => new Date(e.start).getHours())).toEqual([0, 0, 10, 14]);
+  expect(events.map((e) => [new Date(e.start).getHours(), new Date(e.end).getHours()])).toEqual([
+    [0, 0],
+    [0, 1],
+    [10, 11],
+    [14, 14],
+  ]);
   expect(events[0]).toMatchObject({ allDay: true });
   expect(events[2]).toMatchObject({ allDay: false });
 });

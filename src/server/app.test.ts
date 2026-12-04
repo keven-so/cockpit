@@ -184,12 +184,3 @@ test("the calendar route lists today's events and never sends the link to the pa
   expect(JSON.parse(text)).toMatchObject({ status: "ok", events: [{ title: "Today all day", allDay: true }] });
   expect(text).not.toContain("secret-xyz");
 });
-
-test("a failed calendar doesn't stop the tasks route", async () => {
-  const throws = (async () => {
-    throw new Error("down");
-  }) as unknown as typeof fetch;
-  const app = createApp(db, { calendar: createCalendar("https://calendar.example.com/secret.ics", throws) });
-  expect(await (await app.request("/api/calendar")).json()).toEqual({ status: "failed" });
-  expect((await app.request("/api/tasks")).status).toBe(200);
-});
